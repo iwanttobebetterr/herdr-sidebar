@@ -1,0 +1,34 @@
+{
+  "place": "none",
+  "title": "Spaces Redesign",
+  "cloned_from": {
+    "name": "spaces",
+    "version": "0.1.16"
+  },
+  "palette": [
+    {
+      "title": "New Folder",
+      "command": "spaces-redesign.new-folder",
+      "group": "Spaces",
+      "words": "folder group"
+    },
+    {
+      "title": "Fold All Folders",
+      "command": "spaces-redesign.fold-all",
+      "group": "Spaces",
+      "words": "collapse folders"
+    },
+    {
+      "title": "Unfold All Folders",
+      "command": "spaces-redesign.unfold-all",
+      "group": "Spaces",
+      "words": "expand folders"
+    },
+    {
+      "title": "Hide Names",
+      "command": "spaces-redesign.hide-names",
+      "group": "Spaces",
+      "words": "screenshot privacy alias fake names toggle"
+    }
+  ]
+}

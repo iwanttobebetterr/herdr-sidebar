@@ -1,0 +1,47 @@
+Herdr Sidebar
+Copyright 2026 iwanttobebetterr
+
+This repository is licensed under the Apache License, Version 2.0 (see LICENSE).
+It contains modified copies of files from two Apache-2.0 projects:
+
+- mods/spaces-redesign/ is a modified copy of `spaces-sidebar` from Herdr Power Tools
+  (https://github.com/stefanoginella/herdr-powertools, commit 304c7c7, 2026-12-14),
+  Copyright 2026 Stefano Ginella, which is itself derived from Herdr's `spaces` and
+  `sheet-side` mods (version 0.1.21). Changes: the row, folder and heading design;
+  subfolders and spaces in any order inside a folder (shared `space.folders.order`);
+  the repo name beside the space name and the branch on a line of its own, with a
+  "modified" mark; one line per agent under its space; a Hide Names command;
+  container (Docker/DDEV) discovery switched off; text sizes scaled by `TS`; a time
+  limit on the "modified" check; renamed from `spaces-sidebar`.
+  Modified files: main.js, menu.js, model.js, naming.js, open.js, stacks.js,
+  stats-row.js, mod.json and the *.test.mjs files (two tests of container discovery
+  replaced by one that it stays off). Each modified .js and .mjs file says so in its
+  first lines. mixed-order.test.mjs and the ds-*.svg icons are new. Every other file
+  there is an unmodified copy.
+
+- tests/mod-view.mjs is an unmodified copy of docs/tests/mod-view.mjs from Herdr Power
+  Tools (same commit).
+
+- mods/spaces-redesign-side/ is a modified copy of Herdr's `sheet-side` mod
+  (https://herdr.dev, version 0.1.21). Changes: the Agents list's heading and rows
+  in the same design, a flat list when grouped by space, Hide Names in the Agents
+  list, and text sizes scaled by `TS`. Its alias.js is copied from Herdr Power Tools.
+
+- layouts/herdr-sidebar.json is a modified copy of Herdr's `main` layout
+  (version 0.1.20), with its Spaces block drawn by `spaces-redesign` and its sidebar
+  top, Agents and footer blocks by `spaces-redesign-side`.
+
+From the NOTICE of Herdr Power Tools, the parts that pertain to the files copied here
+(the paths are that repository's):
+
+  Herdr Power Tools
+  Copyright 2026 Stefano Ginella
+
+  This repository includes files derived from Herdr (https://herdr.dev), which is
+  licensed under the Apache License, Version 2.0:
+
+  - packages/spaces-sidebar/mods/spaces-sidebar/main.js is a modified copy of Herdr's `spaces` mod
+    (version 0.1.21), with parts of its successor `sheet-side` (version 0.1.21). It adds folders to the sidebar.
+  - packages/mark-agents-unread/mods/mark-agents-unread/main.js is a modified copy of Herdr's `agents` mod
+    (version 0.1.21), with parts of its successor `sheet-side` (version 0.1.21). It lets an idle agent be marked unread.
+    The `shortcut.js` in both of these mods is copied from `sheet-side` (version 0.1.21).
