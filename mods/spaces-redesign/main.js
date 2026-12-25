@@ -68,14 +68,22 @@ function ago(ms) {
 }
 // An agent's title without the status glyphs programs put in front of it (as sheet-side cleans it).
 const cleanTitle = s => (s ?? "").replace(/^(?:\[ [!.] \] |[✋⏳]\uFE0F?(?=\s)|(?!(?:\p{Emoji}\uFE0F|[#*]\u20E3))[^\p{L}\p{N}\p{Ps}\p{Pi}\p{Emoji_Presentation}])+/u, "").trim();
-// An agent's state, in a 12 px slot: a spinner working, "!" needs you, a dot done, a ring idle.
+// An agent's state, in a 12 px slot: a blue spinner working, an amber dot waiting for you, a green
+// tick done, a ring idle.
 function stateIcon(t, status, size = 12) {
   const slot = h_flex().size(size).flex_none().items_center().justify_center();
   if (status === "working") return slot.child(svg(`mods/${MOD}/ds-spinner.svg`).size(size).text_color(DS.blue).spin(1100));
-  if (status === "blocked") return slot.child(div().text_size(size).font_weight(700).text_color(t.blocked ?? DS.red).child("!"));
-  const dot = div().size(6).rounded_full();
-  return slot.child(status === "done" ? dot.bg(t.done ?? DS.green) : dot.border(1.5).border_color(DS.sub));
+  if (status === "blocked") return slot.child(div().size(7).rounded_full().bg(DS.amber));
+  if (status === "done") return slot.child(svg(`mods/${MOD}/ds-check.svg`).size(size).text_color(DS.green));
+  return slot.child(div().size(6).rounded_full().border(1.5).border_color(DS.sub));
 }
+// Which of a space's (or a folder's) agents speaks for it: one waiting for you, else one working,
+// else one done. Idle agents say nothing here; the Agents list has them.
+const LOUD = { blocked: 3, working: 2, done: 1 };
+const loudest = (list) => list.reduce((top, a) => (LOUD[a.status] ?? 0) > (LOUD[top?.status] ?? 0) ? a : top, null);
+const STATE_WORD = { blocked: "waiting for you", working: "working", done: "done", idle: "idle" };
+// A folder as people read it: the home folder as "~".
+const shortPath = (path) => path.replace(/^(?:\/home\/[^/]+|\/Users\/[^/]+|\/root)(?=\/|$)/, "~");
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -556,7 +564,8 @@ export default class Spaces extends View {
       // the repo watch isn't woken by this very read. This one does scan the worktree, so it has a
       // time limit, and it never starts the repo's own fsmonitor program (its config could name any).
       const status = await exec("git", ["--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain", "--untracked-files=no"], { cwd, on, timeout: STATUS_TIMEOUT }).catch(() => null);
-      const dirty = status?.code === 0 && status.stdout.trim() !== "";
+      // How many tracked files changed (0: clean, or git couldn't say in time).
+      const dirty = status?.code === 0 ? status.stdout.split("\n").filter(Boolean).length : 0;
       const name = repoName(repo);
       const [ahead, behind] = counts.code === 0 ? counts.stdout.trim().split(/\s+/).map(Number) : [0, 0];
       const info = { name, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", ahead, behind, dirty, repo: JSON.stringify([on, repo]), top, linked: repo !== `${top}/.git` };
@@ -637,7 +646,8 @@ export default class Spaces extends View {
     const loc = (w) => locations.get(w.id);
     const ready = (w) => this.shown.has(w.id) || loc(w).key in this.git || now - (this.born[w.id] ??= now) > 1500;
     for (const w of sp) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
-    const list = sp.map((w, i) => ({ w, i, g: this.git[loc(w).key] ?? null }));
+    // `path`: where a space is, once git has said it is no repo there (its row shows that instead of a branch).
+    const list = sp.map((w, i) => ({ w, i, g: this.git[loc(w).key] ?? null, path: this.git[loc(w).key] === null && !this.unsure?.has(loc(w).key) ? loc(w).cwd || null : null }));
     const byId = new Map(list.map((r) => [r.w.id, r]));
     const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
     const nested = (r) => Boolean(r.g?.linked && mains.has(r.g.repo));
@@ -974,7 +984,7 @@ export default class Spaces extends View {
     const label = emoji ? name.slice(emoji.length).trim().toLowerCase() : fullName;
     const same = (a) => a.toLowerCase() === fullName || a.toLowerCase() === label;
     const repo = tree || same(g.name) ? "" : g.name;
-    const full = [`${names.repo(g.name)} \u00b7 ${names.branch(raw)}`, g.ahead > 0 ? `\u2191${g.ahead}` : "", g.behind > 0 ? `\u2193${g.behind}` : "", g.dirty ? "modified" : ""].filter(Boolean).join(" ");
+    const full = [`${names.repo(g.name)} \u00b7 ${names.branch(raw)}`, g.ahead > 0 ? `\u2191${g.ahead}` : "", g.behind > 0 ? `\u2193${g.behind}` : "", g.dirty ? `\u00b7 ${g.dirty} modified file${g.dirty === 1 ? "" : "s"}` : ""].filter(Boolean).join(" ");
     // The repo, right after the name: it gives way first (shrink 1000 against the name's 1).
     const side = repo ? div().id(`repo-${id}`).flex_initial().flex_shrink(1000).min_w(0).truncate()
       .font_family(MONO).text_size(11).text_color(DS.repo).tooltip(full).child(names.repo(repo)) : null;
@@ -985,7 +995,7 @@ export default class Spaces extends View {
       .when(g.ahead > 0, (el) => el.child(pill(`\u2191${g.ahead}`, DS.green)))
       .when(g.behind > 0, (el) => el.child(pill(`\u2193${g.behind}`, DS.red)))
       .when(Boolean(g.dirty), (el) => el.child(h_flex().flex_none().gap(4).items_center().text_color(DS.amber)
-        .child(div().size(6).rounded_full().bg(DS.amber)).child("modified")));
+        .child(div().size(6).rounded_full().bg(DS.amber)).child(String(g.dirty))));
     return { side, line };
   }
 
@@ -1069,6 +1079,12 @@ export default class Spaces extends View {
     const aimed = o?.on === "folder" && o.id === f.id;
     const into = aimed && o.pos === "into";
     const urgent = f.folded ? ["blocked", "done"].find((s) => inside.some((w) => w.status === s)) : null;
+    // Folded, it says what its agents are doing: the loudest one's state, beside the count.
+    const ids = new Set(inside.map((w) => w.id));
+    const within = f.folded ? agents().filter((a) => ids.has(a.space)) : [];
+    const loud = loudest(within);
+    const tally = ["blocked", "working", "done"].map((s) => [s, within.filter((a) => a.status === s).length]).filter(([, n]) => n > 0)
+      .map(([s, n]) => `${n} ${STATE_WORD[s]}`).join(" \u00b7 ");
     const active = f.folded && inside.some((w) => w.active);
     const toggle = () => this.change((m) => model.setFolded(m, f.id, !f.folded));
     const open = () => this.menu("folder", { id: f.id });
@@ -1134,7 +1150,6 @@ export default class Spaces extends View {
         .child(svg(`mods/${MOD}/ds-chevron-${f.folded ? "right" : "down"}.svg`).size(12)))
       .child(div().flex_1().min_w(0).truncate().font_family(SANS).text_size(depth === 0 ? 13 : 12.5).font_weight(600)
         .line_height("18px").text_color(DS.group).child(label))
-      .when(Boolean(urgent), (el) => el.child(div().flex_none().text_color(tone(t, urgent)).child(glyph(urgent))))
       .when(this.hotFolder === f.id && !d, (el) => el.child(h_flex()
         .id(`folder-new-${f.id}`)
         .size(18)
@@ -1149,7 +1164,8 @@ export default class Spaces extends View {
         .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
         .on_click((_e, cx) => { cx.stop_propagation(); this.newSpaceIn(f, cx); })
         .child(svg(`mods/${MOD}/ds-plus.svg`).size(12))))
-      .child(div().flex_none().text_size(11).line_height("18px").text_color(DS.sub).child(String(inside.length)));
+      .when(Boolean(loud), (el) => el.child(div().id(`folder-state-${f.id}`).flex_none().tooltip(tally).child(stateIcon(t, loud.status))))
+      .child(div().flex_none().min_w(10).text_size(11).line_height("18px").text_color(DS.sub).child(String(inside.length)));
   }
 
   // An open folder with nothing in it: somewhere to drop the first space.
@@ -1200,7 +1216,7 @@ export default class Spaces extends View {
   // `at`: the row's place. { node: the space it's drawn under (itself, or its repo's for a worktree
   // row), kids: the worktree spaces under that one, folder, first/last: of its node's rows,
   // closes: the last row of its folder }.
-  row({ w, i, g, tree }, t, at) {
+  row({ w, i, g, tree, path }, t, at) {
     const on = w.active;
     const d = this.drag, o = this.over;
     const aimed = o?.on === "space" && o.id === at.node;
@@ -1214,6 +1230,19 @@ export default class Spaces extends View {
     const text = emoji ? label.slice(emoji.length).trimStart() : label;
     const git = g ? this.gitInfo(g, tree, w.name, t, w.id) : null;
     const now = Date.now();
+    // Its agents, said once at the name line's end: the loudest one's state and how long it has been
+    // so. Their titles are in the Agents list (and in this mark's tooltip).
+    const loud = loudest(mine);
+    const told = mine.filter((a) => a.status in LOUD).map((a) => [STATE_WORD[a.status], names.hidden() ? a.program?.name || "agent" : cleanTitle(a.title) || a.tab_name || a.program?.name || "agent",
+      a.since != null ? ago(now - a.since) : ""].filter(Boolean).join(" \u00b7 ")).join("\n");
+    // No repo there: the folder, so the row doesn't look half loaded.
+    const where = !git && path && !names.hidden() && shortPath(path) !== text ? shortPath(path) : null;
+    const loudCount = mine.filter((a) => a.status in LOUD).length;
+    const small = (text) => div().font_family(MONO).text_size(11).text_color(DS.repo).child(text);
+    const stateMark = loud ? h_flex().id(`space-state-${w.id}`).flex_none().gap(6).items_center().tooltip(told)
+      .child(stateIcon(t, loud.status))
+      .when(loud.since != null, (el) => el.child(small(ago(now - (loud.since ?? now)))))
+      .when(loudCount > 1, (el) => el.child(small(`\u00d7${loudCount}`))) : null;
     return h_flex()
       .relative()
       .id(`space-${w.id}`)
@@ -1265,14 +1294,12 @@ export default class Spaces extends View {
           .when(Boolean(git?.side), (el) => el.child(git.side))
           .child(div().flex_1())
           .when(own.some((s) => !s.dev), el => el.child(this.stackButton(w, own.filter((s) => !s.dev), t, "stack")))
-          .when(own.some((s) => s.dev), el => el.child(this.stackButton(w, own.filter((s) => s.dev), t, "dev"))))
+          .when(own.some((s) => s.dev), el => el.child(this.stackButton(w, own.filter((s) => s.dev), t, "dev")))
+          .when(Boolean(loud), (el) => el.child(stateMark)))
         .when(Boolean(git), (el) => el.child(git.line))
-        // Each agent in it: its state, its title and how long it has been so.
-        .children(mine.map((a) => h_flex().id(`space-agent-${a.address}`).mt(2).min_w(0).gap(6).items_center()
-          .font_family(SANS).text_size(11.5).line_height("16px").text_color(DS.agent)
-          .child(stateIcon(t, a.status))
-          .child(div().flex_1().min_w(0).truncate().child(names.hidden() ? a.program?.name || "agent" : cleanTitle(a.title) || a.tab_name || a.program?.name || "agent"))
-          .when(a.since != null, (el) => el.child(div().flex_none().font_family(MONO).text_size(11).text_color(DS.repo).child(ago(now - a.since)))))));
+        .when(Boolean(where), (el) => el.child(h_flex().id(`path-${w.id}`).min_w(0).gap(6).items_center().font_family(MONO).text_size(11).line_height("16px").text_color(DS.sub).tooltip(path ?? "")
+          .child(svg("mods/workspace-chrome/folder.svg").size(12).flex_none())
+          .child(div().flex_initial().min_w(0).truncate().child(where)))));
   }
 
   // Space marks "letter": the colored square with the space's first letter, or its leading emoji.

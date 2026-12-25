@@ -3,7 +3,7 @@
 A redesigned sidebar for [Herdr](https://herdr.dev).
 
 - Spaces are grouped in foldable folders, and subfolders and spaces can be mixed in any order.
-- Each space shows its repo, its branch, ahead/behind counts, whether it has changes, and the agents working in it.
+- Each space shows its repo, its branch, ahead/behind counts, how many files it has changed, and what its agents are doing.
 - The Agents list is restyled to match.
 
 ![Herdr Sidebar](preview.png)

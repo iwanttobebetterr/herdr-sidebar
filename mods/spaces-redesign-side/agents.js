@@ -9,7 +9,9 @@ import { agents, terminals, panes, focused, spaces, hc, run, shared, setAgentOrd
 // ---- "Spaces sidebar redesign" (the "Spaces sidebar" redesign mockup) ----
 export const DS = {
   text: "#dfe2e7", repo: "#7d8390", sub: "#8b919c", hover: "#1a1d23", sel: "#232733", pill: "#1d2027",
-  button: "#e6e8ec", blue: "#7aa2f7", red: "#f7768e", green: "#9ece6a", border: "#1f2229",
+  button: "#e6e8ec", blue: "#7aa2f7", red: "#f7768e", green: "#9ece6a", amber: "#e0af68", border: "#1f2229",
+  // The shown agent's row: lighter than its space's row in the Spaces list (`sel`), so the two don't read as one selection.
+  shown: "#2327338c",
 };
 export const SANS = "Geist";
 const MONO = "JetBrains Mono";
@@ -18,14 +20,17 @@ function spaceColor(t, id) {
   const c = (shared("space.colors") ?? {})[id] ?? "ansi6";
   return /^#[0-9a-f]{6}$/i.test(c) ? c : t[c] ?? t.ansi6;
 }
-// An agent's state, leading its row: a spinner working, "!" needs you, a dot done, a ring idle.
+// An agent's state, leading its row: a blue spinner working, an amber dot waiting for you, a green
+// tick done, a ring idle.
 function stateIcon(t, status, size = 14) {
   const slot = h_flex().size(size).flex_none().items_center().justify_center();
   if (status === "working") return slot.child(svg("mods/spaces-redesign-side/ds-spinner.svg").size(size).text_color(DS.blue).spin(1100));
-  if (status === "blocked") return slot.child(div().text_size(13).font_weight(700).text_color(t.blocked ?? DS.red).child("!"));
-  const dot = div().size(7).rounded_full();
-  return slot.child(status === "done" ? dot.bg(t.done ?? DS.green) : dot.border(1.5).border_color(DS.sub));
+  if (status === "blocked") return slot.child(div().size(8).rounded_full().bg(DS.amber));
+  if (status === "done") return slot.child(svg("mods/spaces-redesign-side/ds-check.svg").size(size).text_color(DS.green));
+  return slot.child(div().size(7).rounded_full().border(1.5).border_color(DS.sub));
 }
+// What the list's rows take, px: the Agents block is sized by them (main.js).
+export const ROW_H = 52, SUB_H = 28, SECTION_H = 30;
 
 const rank = { blocked: 4, done: 3, working: 2, idle: 1 };
 const urgency = status => rank[status] ?? 0;
@@ -224,7 +229,7 @@ export class AgentList {
     const helperStatus = members.reduce((top, kid) => urgency(kid.status) > urgency(top) ? kid.status : top, null);
     // Its state, then its title over its space (the space's color and name), then how long.
     return h_flex().id(`agent-${a.address}`).min_h(32).py(6).pl(10).pr(10).gap(8).rounded(6).flex_none().items_center()
-      .when(a.focused, el => el.bg(DS.sel))
+      .when(a.focused, el => el.bg(DS.shown))
       .when(!a.focused, el => el.hover(s => s.bg(DS.hover))).cursor_pointer()
       .tooltip([spaceName, title, machine].filter(Boolean).join(" · "))
       .on_hover((over, cx) => {
@@ -311,6 +316,8 @@ export class AgentList {
     if (byPriority) top.sort((a, b) => urgency(b.state) - urgency(a.state)
       || this.changed[b.agent.address].at - this.changed[a.agent.address].at
       || b.agent.seq - a.agent.seq);
+    // By space, those waiting for you still come first (the sort keeps the rest in their order).
+    else top.sort((a, b) => (b.state === "blocked") - (a.state === "blocked"));
     const pinned = top.filter(item => item.agent.pinned);
     const rest = top.filter(item => !item.agent.pinned);
 
@@ -333,12 +340,14 @@ export class AgentList {
       if (groups.at(-1)?.id === id) groups.at(-1).members.push(item);
       else groups.push({ id, label: byPriority ? sections[section] : agent.space_name, members: [item], state: byPriority ? section : null });
     }
+    this.height = 0;
     if (!byPriority) {
       const choices = helperChoices();
       return ordered.flatMap(({ agent: a }) => {
         const kids = helpers.get(a.address);
         const forced = kids.some(k => k.status === "blocked");
         const folded = (choices[a.address] ?? layoutOptions().helpers === "folded") && !forced;
+        this.height += ROW_H + (folded ? 0 : kids.length * SUB_H);
         return [this.row(t, a, titles.get(a.address), kids, now, byPriority, folded, forced),
           ...(folded ? [] : kids.map(k => this.subRow(t, a.address, k, shown, listed, byPriority)))];
       });
@@ -364,11 +373,13 @@ export class AgentList {
         .when(!open && !byPriority && top && top !== "idle", el => el.child(mark(t, top, true)))
         .when(!open || idle, el => el.child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(13).text_color(t.dim)));
       const choices = helperChoices();
+      this.height += SECTION_H;
       return [header, ...(open ? members.flatMap(({ agent: a }) => {
         const kids = helpers.get(a.address);
         const forced = kids.some(k => k.status === "blocked");
         // Until the person chooses, the layout's option decides; a helper that needs you always shows.
         const folded = (choices[a.address] ?? layoutOptions().helpers === "folded") && !forced;
+        this.height += ROW_H + (folded ? 0 : kids.length * SUB_H);
         return [this.row(t, a, titles.get(a.address), kids, now, byPriority, folded, forced),
           ...(folded ? [] : kids.map(k => this.subRow(t, a.address, k, shown, listed, byPriority)))];
       }) : [])];

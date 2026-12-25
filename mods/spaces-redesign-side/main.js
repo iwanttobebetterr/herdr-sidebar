@@ -3,7 +3,7 @@
 const TS = 1.15;
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { agents, checking, keys, layout, openOverlay, props, run, spaces, theme, updates, window } from "herdr";
+import { agents, checking, keys, layout, openOverlay, props, run, settings, spaces, theme, updates, window } from "herdr";
 import { AgentList, groupedBySpace, DS, SANS } from "./agents.js";
 import { SidebarMenu, formatShortcut, icon } from "./menus.js";
 import { SpaceList } from "./spaces.js";
@@ -35,7 +35,7 @@ export default class SheetSide extends View {
       .bg(t.hover).text_color(t.dim).hover(s => s.bg(t.selected).text_color(t.foreground)).cursor_pointer()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => run("app.palette"))
       .child(image("frame/welcome/herdr.png").size(16).rounded(4).flex_none())
-      .child(div().flex_1().min_w(0).truncate().text_size(12.5 * TS).child("Search or run"))
+      .child(div().flex_1().min_w(0).truncate().font_family(SANS).text_size(13).child("Search or run"))
       .when(Boolean(hint) && width >= 210, el => el.child(div().flex_none().text_size(11 * TS).child(hint)));
   }
 
@@ -86,7 +86,7 @@ export default class SheetSide extends View {
     // A hairline like the one over Agents: a long list ends here instead of running into the footer.
     return h_flex().size_full().px(8).items_center().justify_between().border_t(1).border_color(t.border)
       .child(h_flex().id("sheet-machines").h(28).min_w(0).px(8).gap(9).items_center().rounded(7)
-        .text_size(12.5 * TS).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer().on_click(openMachines)
+        .font_family(SANS).text_size(13).text_color(t.muted).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer().on_click(openMachines)
         .child(icon(machine ? "server" : "monitor", 15))
         .child(div().min_w(0).truncate().child(label)).child(icon("chevron-down", 13)))
       .child(settings);
@@ -132,7 +132,42 @@ export default class SheetSide extends View {
         .children(spaceRows));
   }
 
-  agentList(t, narrow) {
+  // The Agents block is as tall as its rows need, up to 40% of the two lists; Spaces has the rest.
+  // Dragging the line between them sets it by hand, and the lists stay as left until the AGENTS
+  // heading is right-clicked. Both blocks keep weights, so the share holds when the window resizes.
+  fitHeight(rows, cx) {
+    if (checking() || !this.size) return;
+    const root = layout();
+    const mine = findNode(root, "agents")?.size?.weight, other = findNode(root, "spaces")?.size?.weight;
+    if (!(mine > 0) || !(other > 0)) return;
+    const manual = localStorage.getItem("agents.fit") === "manual";
+    // A share this didn't set: the line was dragged.
+    if (!manual && this.fitted != null && (Math.abs(mine - this.fitted) > 0.004 || Math.abs(other - 1) > 0.004)) {
+      localStorage.setItem("agents.fit", "manual");
+      return;
+    }
+    if (manual || this.fitting) return;
+    const own = this.size.height / (settings().zoom || 1);
+    const total = own * (mine + other) / mine;
+    // The heading (45) and the room under the last row (14), then the rows; an empty list has its note.
+    const need = 59 + (rows > 0 ? rows : 44);
+    const want = Math.max(90, Math.min(need, total * 0.4));
+    if (want >= total - 90) return;
+    const weight = want / (total - want);
+    if (other === 1 && Math.abs(weight - mine) / mine < 0.02) { this.fitted = mine; return; }
+    this.fitting = true;
+    // Out of the draw (as spaces-redesign starts its tasks).
+    cx.spawn(async cx => {
+      await cx.sleep(0);
+      await run("layout.resize", { id: "spaces", weight: 1 });
+      await run("layout.resize", { id: "agents", weight });
+      this.fitted = weight;
+      this.fitting = false;
+      cx.notify();
+    });
+  }
+
+  agentList(t, narrow, cx) {
     const grouped = groupedBySpace();
     const list = agents();
     const running = list.filter(a => a.status === "working").length;
@@ -150,21 +185,26 @@ export default class SheetSide extends View {
         .child(div().font_family(SANS).text_size(11).font_weight(600).text_color(DS.sub).child("AGENTS"))
         .when(running > 0, el => el.child(pill(`${running} running`, DS.blue, DS.blue + "24")))
         .when(running === 0 && list.length > 0, el => el.child(pill(String(list.length), DS.sub, DS.pill)))
-        .when(needs > 0, el => el.child(pill(`${needs} need${needs === 1 ? "s" : ""} you`, t.blocked ?? DS.red, (t.blocked ?? DS.red).slice(0, 7) + "24"))))
+        .when(needs > 0, el => el.child(pill(`${needs} need${needs === 1 ? "s" : ""} you`, DS.amber, DS.amber + "24"))))
       .child(sort);
-    return v_flex().size_full().min_h(0).text_size(13 * TS)
-      .when(!narrow, el => el.border_t_1().border_color(DS.border).pt(10).px(6).child(heading))
+    const rows = this.agents.rows(t, narrow);
+    if (!narrow) this.fitHeight(this.agents.height ?? 0, cx);
+    return v_flex().id("sheet-agents-root").size_full().min_h(0).text_size(13 * TS)
+      .on_size_change((size, cx) => { this.size = size; cx.notify(); })
+      .when(!narrow, el => el.border_t_1().border_color(DS.border).pt(10).px(6).child(heading
+        .id("sheet-agents-head").tooltip(localStorage.getItem("agents.fit") === "manual" ? "Height set by hand. Right-click: fit to the agents again." : "Fits its agents. Drag the line above to set the height by hand.")
+        .on_mouse_down("right", (_e, cx) => { localStorage.removeItem("agents.fit"); this.fitted = null; cx.notify(); })))
       .when(!narrow && list.length === 0, el => el.child(div().px(10).text_size(12).line_height("18px").text_color(DS.sub)
         .tooltip("Older versions and agents inside tmux may not report it.")
         .child("Agents show up here once they report their status.")))
       .child(v_flex().id("sheet-agents").flex_1().min_h(0).gap(2).pb(14)
-        .overflow_y_scrollbar().mode("hover").children(this.agents.rows(t, narrow)))
+        .overflow_y_scrollbar().mode("hover").children(rows))
       .when(narrow, el => el.child(h_flex().h(28).flex_none().items_center().justify_center()
         .child(div().id("sheet-agents-expand").text_color(t.dim).hover(s => s.text_color(t.foreground)).tooltip("Expand sidebar")
           .on_click(toggleSidebar).child("»"))));
   }
 
-  render() {
+  render(cx) {
     const t = theme();
     if (this.menu) return this.menu.render(t);
     const root = layout();
@@ -175,7 +215,7 @@ export default class SheetSide extends View {
     switch (this.part) {
       case "top": return this.top(t, narrow, window()?.platform === "macos", width);
       case "foot": return this.footer(t, narrow);
-      case "agents": return this.agents ? this.agentList(t, narrow) : div().size_full();
+      case "agents": return this.agents ? this.agentList(t, narrow, cx) : div().size_full();
       default: return this.spaces ? this.spaceList(t, narrow, window()?.platform === "macos", width) : div().size_full();
     }
   }
