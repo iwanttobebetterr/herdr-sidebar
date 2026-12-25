@@ -49,6 +49,7 @@ A redesigned Herdr sidebar. Spaces are shown as a tree of foldable folders, and 
   - Git info comes from `git rev-parse`, `symbolic-ref`, `rev-list --left-right --count HEAD...@{upstream}` and `git --no-optional-locks -c core.fsmonitor=false status --porcelain --untracked-files=no` (10s at most).
   - It uses `spaces()`, `agents()`, `panes()`, `machines()`, `run("space.select" | "space.new" | "space.move")`, `exec` and `hc`.
 - **Mod** `mods/spaces-redesign-side/`: a `mod.clone` of Herdr's `sheet-side` (0.1.21). `agents.js` `row()` and `rows()` and `main.js` `agentList()` are restyled. Agent ages are kept in its localStorage (`agents.changed`). Which agents have finished and not been gone to is kept in shared `agents.fresh` (`{ address: true }`): `agents.js` `trackFresh()` notes it during a draw and `main.js` saves it in a task afterwards, and `spaces-redesign` reads it (`shownAgents()`). `main.js` `fitHeight()` sizes the block: `rows()` adds up its rows' heights (52px a row, 28px a helper, 30px a section heading), and `run("layout.resize", { id, weight })` sets `spaces` to 1 and `agents` to the share that gives that height. A share it didn't set means the line was dragged, kept as `agents.fit` = `manual` in localStorage.
+- **Mod** `mods/files-plus/`: a `mod.clone` of Herdr's `files` (0.1.21), used by the layout's `files` block. Right-clicking a row, or the path in the header of an open file, opens the mod itself as a popup with props `{ menu: { path, rel } }`, which offers "Copy path" and "Copy relative path". A `.md`, `.markdown` or `.mdx` file opens as `TextView.markdown` (YAML front matter becomes a code block) with a Preview / Source switch in the header, kept in localStorage `markdown`.
 - **Icons:** `ds-*.svg` in both mods, drawn after the mockup. Herdr's own `mods/workspace-chrome/*.svg` are used for pins and chevrons in the Agents list.
 
 ## Watch out
@@ -68,7 +69,7 @@ A redesigned Herdr sidebar. Spaces are shown as a tree of foldable folders, and 
 
 ## Done when
 
-- `herdr-app check` passes for `mods/spaces-redesign` and `mods/spaces-redesign-side`.
+- `herdr-app check` passes for `mods/spaces-redesign`, `mods/spaces-redesign-side` and `mods/files-plus`.
 - `node --test mods/spaces-redesign/*.test.mjs` passes.
 - In a folder holding a subfolder, dragging a space onto the top third of the subfolder's row puts the space above the subfolder, and it stays there after a restart.
 - A repo with one edited tracked file shows "● 1". A branch ahead of its upstream shows "↑n".

@@ -27,9 +27,15 @@ It contains modified copies of files from two Apache-2.0 projects:
   in the same design, a flat list when grouped by space, Hide Names in the Agents
   list, and text sizes scaled by `TS`. Its alias.js is copied from Herdr Power Tools.
 
+- mods/files-plus/ is a modified copy of Herdr's `files` mod (https://herdr.dev,
+  version 0.1.21). Changes in main.js: a right-click menu that copies a file's or
+  folder's path, and a rendered preview of Markdown files with a Preview / Source
+  switch. Every other file there is an unmodified copy.
+
 - layouts/herdr-sidebar.json is a modified copy of Herdr's `main` layout
-  (version 0.1.20), with its Spaces block drawn by `spaces-redesign` and its sidebar
-  top, Agents and footer blocks by `spaces-redesign-side`.
+  (version 0.1.20), with its Spaces block drawn by `spaces-redesign`, its sidebar
+  top, Agents and footer blocks by `spaces-redesign-side`, and its Files block by
+  `files-plus`.
 
 From the NOTICE of Herdr Power Tools, the parts that pertain to the files copied here
 (the paths are that repository's):
