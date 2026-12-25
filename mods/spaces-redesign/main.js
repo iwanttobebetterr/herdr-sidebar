@@ -24,7 +24,7 @@ const TS = 1.15;
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, agents, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, layoutOptions, props, home, nextCommand, notify, checking } from "herdr";
+import { spaces, machines, panes, agents, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout, layoutOptions, props, home, nextCommand, notify, checking, settings } from "herdr";
 import * as model from "./model.js";
 import * as opening from "./open.js";
 import * as external from "./external-apps.js";
@@ -1043,7 +1043,9 @@ export default class Spaces extends View {
           ? (await exec("sh", ["-c", 'printf %s "$HOME"'], { on, timeout: 15000 })).stdout.trim()
           : home();
         if (!dir) throw new Error(`no home folder on ${on}`);
-        const r = await exec("herdr-app", ["do", "space.new", "--folder", dir, "--machine", on ?? ""], { timeout: 30000 });
+        // In WSL mode `exec` runs in Linux, where the app is only on the PATH by its Windows name.
+        const app = window()?.platform === "windows" && settings()?.wsl ? "herdr-app.exe" : "herdr-app";
+        const r = await exec(app, ["do", "space.new", "--folder", dir, "--machine", on ?? ""], { timeout: 30000 });
         let said = null;
         try { said = JSON.parse(r.stdout); } catch {}
         if (!said?.space) throw new Error(said?.error || r.stderr.trim() || "no space was made");

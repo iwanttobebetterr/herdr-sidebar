@@ -19,7 +19,7 @@ test("a different space appearing first cannot claim the requested folder", asyn
     assert.deepEqual([...args], ["do", "space.new", "--folder", "/home/test", "--machine", "host"]);
     launched(); return new Promise(resolve => { complete = resolve; });
   };
-  const panel = view(source("./main.js"), { model, exec });
+  const panel = view(source("./main.js"), { model, exec, window: () => ({ platform: "linux" }), settings: () => ({}) });
   panel.change = fn => fn(m);
   panel.newSpaceIn(m.root[0], cx);
   await started;
@@ -29,4 +29,18 @@ test("a different space appearing first cannot claim the requested folder", asyn
   assert.equal(m.root[0].folded, false);
   assert.deepEqual([...m.root[0].spaces], ["host/requested"]);
   assert.ok(m.root.includes("host/unrelated"));
+});
+
+test("in WSL mode the app is started by its Windows name", async () => {
+  const { cx, settle } = events();
+  const called = [];
+  const exec = async (cmd) => { called.push(cmd); return { stdout: JSON.stringify({ space: "new" }), stderr: "" }; };
+  const model = { setFolded() {}, moveSpace() {}, machineOf: () => null };
+  const panel = view(new URL("./main.js", import.meta.url), {
+    model, exec, home: () => "/home/test", window: () => ({ platform: "windows" }), settings: () => ({ wsl: "Ubuntu" }),
+  });
+  panel.change = fn => fn({});
+  panel.newSpaceIn({ id: "folder", on: null }, cx);
+  await settle();
+  assert.deepEqual(called, ["herdr-app.exe"]);
 });
