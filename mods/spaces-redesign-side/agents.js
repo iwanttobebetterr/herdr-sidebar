@@ -4,12 +4,12 @@ const TS = 1.15;
 import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import * as alias from "./alias.js";
-import { agents, terminals, panes, focused, spaces, hc, run, shared, setAgentOrder, window, layoutOptions } from "herdr";
+import { agents, terminals, panes, focused, spaces, hc, run, shared, setShared, setAgentOrder, window, layoutOptions } from "herdr";
 
 // ---- "Spaces sidebar redesign" (the "Spaces sidebar" redesign mockup) ----
 export const DS = {
   text: "#dfe2e7", repo: "#7d8390", sub: "#8b919c", hover: "#1a1d23", sel: "#232733", pill: "#1d2027",
-  button: "#e6e8ec", blue: "#7aa2f7", red: "#f7768e", green: "#9ece6a", amber: "#e0af68", border: "#1f2229",
+  button: "#e6e8ec", blue: "#7aa2f7", red: "#f7768e", green: "#9ece6a", done: "#4ade80", amber: "#e0af68", border: "#1f2229",
   // The shown agent's row: lighter than its space's row in the Spaces list (`sel`), so the two don't read as one selection.
   shown: "#2327338c",
 };
@@ -20,14 +20,18 @@ function spaceColor(t, id) {
   const c = (shared("space.colors") ?? {})[id] ?? "ansi6";
   return /^#[0-9a-f]{6}$/i.test(c) ? c : t[c] ?? t.ansi6;
 }
-// An agent's state, leading its row: a blue spinner working, an amber dot waiting for you, a green
-// tick done, a ring idle.
+// An agent's state, leading its row: a dot, blue working, amber waiting for you, bright green
+// finished, grey once the person has gone to look. No animation: the person asked for plain dots.
+const STATE_COLOR = { working: DS.blue, blocked: DS.amber, done: DS.done };
+// Finished and not gone to yet. Herdr's own "done" turns "idle" the moment the agent is in view, so
+// one that finishes while its pane is shown would never be green. This list keeps its own note
+// (shared `agents.fresh`: address -> true, read by the Spaces list too): set when an agent stops
+// working, cleared when the person clicks its row, moves to its pane, or it works again.
+export const FRESH = "agents.fresh";
+export const shownStatus = (a, fresh) => a.status === "idle" && fresh?.[a.address] ? "done" : a.status;
 function stateIcon(t, status, size = 14) {
-  const slot = h_flex().size(size).flex_none().items_center().justify_center();
-  if (status === "working") return slot.child(svg("mods/spaces-redesign-side/ds-spinner.svg").size(size).text_color(DS.blue).spin(1100));
-  if (status === "blocked") return slot.child(div().size(8).rounded_full().bg(DS.amber));
-  if (status === "done") return slot.child(svg("mods/spaces-redesign-side/ds-check.svg").size(size).text_color(DS.green));
-  return slot.child(div().size(7).rounded_full().border(1.5).border_color(DS.sub));
+  return h_flex().size(size).flex_none().items_center().justify_center()
+    .child(div().size(8).rounded_full().bg(STATE_COLOR[status] ?? DS.sub));
 }
 // What the list's rows take, px: the Agents block is sized by them (main.js).
 export const ROW_H = 52, SUB_H = 28, SECTION_H = 30;
@@ -91,8 +95,9 @@ function mark(t, status, compact = false) {
   if (status === "blocked") return h_flex().h(18).px(compact ? 4 : 6).flex_none().items_center().justify_center().rounded(5)
     .bg(t.blocked + "26").text_color(t.blocked).text_size(10.5 * TS).font_semibold().child(compact ? "!" : "Needs you");
   const slot = h_flex().w(14).flex_none().items_center().justify_center();
-  if (status === "working") return slot.child(svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900));
   const dot = div().size(7).rounded_full();
+  // A dot, as the rows' state icon: nothing in this list turns.
+  if (status === "working") return slot.child(dot.bg(DS.blue));
   if (status === "idle") return slot.child(dot.border(1.5).border_color(t.idle ?? t.dim));
   return status === "done" ? slot.child(dot.bg(t.done)) : slot;
 }
@@ -115,6 +120,8 @@ export class AgentList {
     this.pendingPins = new Map();
     this.writingPins = new Set();
     this.restoringPins = new Set();
+    this.wasFocused = {}; // agent -> it had the focus at the last draw
+    this.freshNext = null; // the `agents.fresh` to save, until main.js has saved it (a draw can't write shared state)
     try { this.changed = JSON.parse(localStorage.getItem("agents.changed") ?? "{}"); }
     catch { this.changed = {}; }
     if (!this.changed || typeof this.changed !== "object" || Array.isArray(this.changed)) this.changed = {};
@@ -189,7 +196,38 @@ export class AgentList {
     });
   }
 
+  // What `agents.fresh` is now: the change waiting to be saved, else what is saved.
+  fresh() {
+    return this.freshNext ?? shared(FRESH) ?? {};
+  }
+
+  // Called from a click or a task, never from a draw.
+  saveFresh(next = this.freshNext) {
+    if (!next) return;
+    this.freshNext = null;
+    setShared(FRESH, next);
+  }
+
+  // Before `track` below moves `changed` on: it still says what each agent was doing.
+  trackFresh(list) {
+    const fresh = { ...this.fresh() };
+    let dirty = false;
+    const live = new Set(list.map(a => a.address));
+    for (const address of Object.keys(fresh)) if (!live.has(address)) { delete fresh[address]; dirty = true; }
+    for (const a of list) {
+      const before = this.changed[a.address]?.s ?? this.changed[a.address]?.status;
+      const idle = a.status === "idle" || a.status === "done";
+      if (!idle) { if (fresh[a.address]) { delete fresh[a.address]; dirty = true; } }
+      else if (before && before !== "idle" && !fresh[a.address]) { fresh[a.address] = true; dirty = true; }
+      // Gone to: its pane took the focus after it finished.
+      else if (fresh[a.address] && a.focused && this.wasFocused[a.address] === false) { delete fresh[a.address]; dirty = true; }
+      this.wasFocused[a.address] = a.focused;
+    }
+    if (dirty) this.freshNext = fresh;
+  }
+
   track(list, now) {
+    this.trackFresh(list);
     let dirty = false;
     for (const a of list) {
       const status = a.status === "done" ? "idle" : a.status;
@@ -237,11 +275,16 @@ export class AgentList {
         else if (this.hovered === a.address) this.hovered = null;
         cx.notify();
       })
-      .on_click(() => run("pane.focus", { pane: a.pane }))
-      .child(stateIcon(t, a.status))
+      .on_click(() => {
+        run("pane.focus", { pane: a.pane });
+        // Looked at: also when its pane already had the focus, where nothing else would say so.
+        const fresh = this.fresh();
+        if (fresh[a.address]) { const next = { ...fresh }; delete next[a.address]; this.saveFresh(next); }
+      })
+      .child(stateIcon(t, shownStatus(a, this.fresh())))
       .child(v_flex().flex_1().min_w(0).gap(2)
         .child(div().min_w(0).truncate().font_family(SANS).text_size(13).line_height("18px")
-          .text_color(a.status === "idle" && !a.focused ? DS.sub : DS.text).child(title))
+          .text_color(shownStatus(a, this.fresh()) === "idle" && !a.focused ? DS.sub : DS.text).child(title))
         .child(h_flex().min_w(0).gap(6).items_center().font_family(SANS).text_size(11).text_color(DS.sub)
           .child(div().size(7).rounded(2).flex_none().bg(spaceColor(t, a.space)))
           .child(div().flex_initial().min_w(0).truncate().child(spaceName))

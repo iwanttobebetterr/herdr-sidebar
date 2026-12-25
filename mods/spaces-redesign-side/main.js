@@ -189,6 +189,8 @@ export default class SheetSide extends View {
       .child(sort);
     const rows = this.agents.rows(t, narrow);
     if (!narrow) this.fitHeight(this.agents.height ?? 0, cx);
+    // The rows noted who just finished: saved out of the draw.
+    if (this.agents.freshNext && !checking()) cx.spawn(async cx => { await cx.sleep(0); this.agents.saveFresh(); });
     return v_flex().id("sheet-agents-root").size_full().min_h(0).text_size(13 * TS)
       .on_size_change((size, cx) => { this.size = size; cx.notify(); })
       .when(!narrow, el => el.border_t_1().border_color(DS.border).pt(10).px(6).child(heading

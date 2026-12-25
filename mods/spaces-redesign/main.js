@@ -51,7 +51,7 @@ const BEFORE_ZONE = 8;
 const DS = {
   text: "#dfe2e7", strong: "#ffffff", group: "#c9cdd4", repo: "#7d8390", sub: "#8b919c",
   guide: "#262a32", hover: "#1a1d23", sel: "#232733", pill: "#1d2027", button: "#e6e8ec",
-  agent: "#a9b1d6", blue: "#7aa2f7", green: "#9ece6a", amber: "#e0af68", red: "#f7768e",
+  agent: "#a9b1d6", blue: "#7aa2f7", green: "#9ece6a", done: "#4ade80", amber: "#e0af68", red: "#f7768e",
 };
 const SANS = "Geist";
 const MONO = "JetBrains Mono";
@@ -68,14 +68,18 @@ function ago(ms) {
 }
 // An agent's title without the status glyphs programs put in front of it (as sheet-side cleans it).
 const cleanTitle = s => (s ?? "").replace(/^(?:\[ [!.] \] |[✋⏳]\uFE0F?(?=\s)|(?!(?:\p{Emoji}\uFE0F|[#*]\u20E3))[^\p{L}\p{N}\p{Ps}\p{Pi}\p{Emoji_Presentation}])+/u, "").trim();
-// An agent's state, in a 12 px slot: a blue spinner working, an amber dot waiting for you, a green
-// tick done, a ring idle.
+// An agent's state, in a 12 px slot: a dot, blue working, amber waiting for you, bright green
+// finished, grey once the person has gone to look. No animation: the person asked for plain dots.
+const STATE_COLOR = { working: DS.blue, blocked: DS.amber, done: DS.done };
+// The agents as the Agents list shows them: one that finished and hasn't been gone to yet counts as
+// done, though Herdr already calls it idle (the Agents list keeps that note in shared `agents.fresh`).
+const shownAgents = () => {
+  const fresh = shared("agents.fresh") ?? {};
+  return agents().map((a) => (a.status === "idle" && fresh[a.address] ? { ...a, status: "done" } : a));
+};
 function stateIcon(t, status, size = 12) {
-  const slot = h_flex().size(size).flex_none().items_center().justify_center();
-  if (status === "working") return slot.child(svg(`mods/${MOD}/ds-spinner.svg`).size(size).text_color(DS.blue).spin(1100));
-  if (status === "blocked") return slot.child(div().size(7).rounded_full().bg(DS.amber));
-  if (status === "done") return slot.child(svg(`mods/${MOD}/ds-check.svg`).size(size).text_color(DS.green));
-  return slot.child(div().size(6).rounded_full().border(1.5).border_color(DS.sub));
+  return h_flex().size(size).flex_none().items_center().justify_center()
+    .child(div().size(7).rounded_full().bg(STATE_COLOR[status] ?? DS.sub));
 }
 // Which of a space's (or a folder's) agents speaks for it: one waiting for you, else one working,
 // else one done. Idle agents say nothing here; the Agents list has them.
@@ -1081,7 +1085,7 @@ export default class Spaces extends View {
     const urgent = f.folded ? ["blocked", "done"].find((s) => inside.some((w) => w.status === s)) : null;
     // Folded, it says what its agents are doing: the loudest one's state, beside the count.
     const ids = new Set(inside.map((w) => w.id));
-    const within = f.folded ? agents().filter((a) => ids.has(a.space)) : [];
+    const within = f.folded ? shownAgents().filter((a) => ids.has(a.space)) : [];
     const loud = loudest(within);
     const tally = ["blocked", "working", "done"].map((s) => [s, within.filter((a) => a.status === s).length]).filter(([, n]) => n > 0)
       .map(([s, n]) => `${n} ${STATE_WORD[s]}`).join(" \u00b7 ");
@@ -1224,7 +1228,7 @@ export default class Spaces extends View {
     const inset = INDENT * (at.depth ?? 0);
     const fill = markFill(t, (shared("space.colors") ?? {})[w.id], false);
     const own = this.stackMap[w.id] ?? [];
-    const mine = agents().filter((a) => a.space === w.id);
+    const mine = shownAgents().filter((a) => a.space === w.id);
     const label = names.space(w.name); // hide names
     const emoji = !tree ? EMOJI.exec(label)?.[0] : null;
     const text = emoji ? label.slice(emoji.length).trimStart() : label;
